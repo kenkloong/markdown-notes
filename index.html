@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Markdown Notes</title>
+<style>
+  :root { --bg:#f4f4f5; --panel:#fff; --ink:#18181b; --muted:#71717a; --line:#e4e4e7; --accent:#2563eb; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); height:100vh; display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:12px; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line); }
+  header h1 { font-size:18px; }
+  header .spacer { flex:1; }
+  button { border:1px solid var(--line); background:var(--panel); padding:6px 12px; border-radius:6px; cursor:pointer; font-size:13px; }
+  button:hover { border-color:var(--accent); color:var(--accent); }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  main { flex:1; display:flex; min-height:0; }
+  aside { width:220px; background:var(--panel); border-right:1px solid var(--line); display:flex; flex-direction:column; }
+  aside input { margin:10px; padding:7px 10px; border:1px solid var(--line); border-radius:6px; font-size:13px; }
+  #list { flex:1; overflow-y:auto; list-style:none; }
+  #list li { padding:9px 14px; cursor:pointer; border-left:3px solid transparent; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #list li.active { background:#eff6ff; border-left-color:var(--accent); }
+  #list li:hover { background:#f4f4f5; }
+  .editor { flex:1; display:flex; min-width:0; }
+  .pane { flex:1; display:flex; flex-direction:column; min-width:0; }
+  .pane h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); padding:8px 12px; border-bottom:1px solid var(--line); }
+  #source { flex:1; border:0; outline:none; resize:none; padding:14px; font:14px/1.6 ui-monospace,Menlo,monospace; background:var(--panel); }
+  #preview { flex:1; overflow-y:auto; padding:14px 18px; background:var(--panel); border-left:1px solid var(--line); line-height:1.6; }
+  #preview h1,#preview h2,#preview h3 { margin:.6em 0 .3em; }
+  #preview p { margin:.5em 0; }
+  #preview code { background:#f4f4f5; padding:1px 5px; border-radius:4px; font-size:.9em; }
+  #preview pre { background:#18181b; color:#fafafa; padding:12px; border-radius:8px; overflow-x:auto; }
+  #preview pre code { background:none; padding:0; }
+  #preview blockquote { border-left:3px solid var(--accent); margin:.5em 0; padding-left:12px; color:var(--muted); }
+  #preview ul,#preview ol { margin:.4em 0 .4em 1.4em; }
+  #preview a { color:var(--accent); }
+  #preview hr { border:0; border-top:1px solid var(--line); margin:1em 0; }
+  #status { font-size:12px; color:var(--muted); }
+  @media (max-width:700px){ aside{display:none;} .editor{flex-direction:column;} #preview{border-left:0;border-top:1px solid var(--line);} }
+</style>
+</head>
+<body>
+<header>
+  <h1>&#128221; Markdown Notes</h1>
+  <span id="status">Saved</span>
+  <span class="spacer"></span>
+  <button id="newBtn" class="primary">+ New note</button>
+  <button id="exportBtn">Export .md</button>
+  <button id="deleteBtn">Delete</button>
+</header>
+<main>
+  <aside>
+    <input id="search" type="search" placeholder="Search notes...">
+    <ul id="list"></ul>
+  </aside>
+  <div class="editor">
+    <div class="pane">
+      <h2>Editor</h2>
+      <textarea id="source" placeholder="# Hello&#10;&#10;Write Markdown here..."></textarea>
+    </div>
+    <div class="pane">
+      <h2>Preview</h2>
+      <div id="preview"></div>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  "use strict";
+  var KEY = "markdown-notes-v1";
+  var notes = load();
+  var currentId = notes.length ? notes[0].id : null;
+  var source = document.getElementById("source");
+  var preview = document.getElementById("preview");
+  var list = document.getElementById("list");
+  var status = document.getElementById("status");
+  var search = document.getElementById("search");
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (e) {}
+    return [{ id: Date.now(), title: "Welcome", body:
+      "# Welcome to Markdown Notes\n\nA tiny notes app that lives in **one HTML file**.\n\n- Write on the left, preview on the right\n- Notes auto-save to your browser\n- Use the search box to filter\n\n> No server, no account, no tracking.\n\n```\nconsole.log('happy writing');\n```\n" }];
+  }
+  function save() {
+    localStorage.setItem(KEY, JSON.stringify(notes));
+    status.textContent = "Saved " + new Date().toLocaleTimeString();
+  }
+  function titleOf(body) {
+    var first = (body || "").split("\n").find(function (l) { return l.trim(); }) || "Untitled";
+    return first.replace(/^#+\s*/, "").slice(0, 40) || "Untitled";
+  }
+  function esc(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+  function inline(s) {
+    s = esc(s);
+    s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+    s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+    s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    return s;
+  }
+  // Small original Markdown renderer: headings, lists, code fences,
+  // blockquotes, rules, paragraphs, and inline bold/italic/code/links.
+  function render(md) {
+    var lines = md.replace(/\r\n/g, "\n").split("\n");
+    var html = "", i = 0, inCode = false, listType = null;
+    function closeList() { if (listType) { html += "</" + listType + ">"; listType = null; } }
+    while (i < lines.length) {
+      var line = lines[i];
+      if (line.trim().startsWith("```")) { inCode = !inCode; html += inCode ? "<pre><code>" : "</code></pre>"; i++; continue; }
+      if (inCode) { html += esc(line) + "\n"; i++; continue; }
+      var h = line.match(/^(#{1,3})\s+(.*)$/);
+      if (h) { closeList(); html += "<h" + h[1].length + ">" + inline(h[2]) + "</h" + h[1].length + ">"; i++; continue; }
+      if (/^\s*---+\s*$/.test(line)) { closeList(); html += "<hr>"; i++; continue; }
+      var q = line.match(/^&gt;|^>/);
+      if (q) { closeList(); html += "<blockquote>" + inline(line.replace(/^>\s?/, "")) + "</blockquote>"; i++; continue; }
+      var ul = line.match(/^\s*[-*]\s+(.*)$/);
+      var ol = line.match(/^\s*\d+\.\s+(.*)$/);
+      if (ul || ol) {
+        var type = ul ? "ul" : "ol", text = (ul || ol)[1];
+        if (listType !== type) { closeList(); html += "<" + type + ">"; listType = type; }
+        html += "<li>" + inline(text) + "</li>"; i++; continue;
+      }
+      closeList();
+      if (line.trim() === "") { i++; continue; }
+      html += "<p>" + inline(line) + "</p>"; i++;
+    }
+    closeList();
+    if (inCode) html += "</code></pre>";
+    return html;
+  }
+  function renderList() {
+    var q = search.value.trim().toLowerCase();
+    list.innerHTML = "";
+    notes.filter(function (n) { return !q || n.body.toLowerCase().indexOf(q) !== -1; })
+      .forEach(function (n) {
+        var li = document.createElement("li");
+        li.textContent = titleOf(n.body);
+        if (n.id === currentId) li.className = "active";
+        li.onclick = function () { currentId = n.id; refresh(); };
+        list.appendChild(li);
+      });
+  }
+  function refresh() {
+    var note = notes.find(function (n) { return n.id === currentId; });
+    if (!note) { source.value = ""; preview.innerHTML = ""; renderList(); return; }
+    source.value = note.body;
+    preview.innerHTML = render(note.body);
+    renderList();
+  }
+  source.addEventListener("input", function () {
+    var note = notes.find(function (n) { return n.id === currentId; });
+    if (!note) return;
+    note.body = source.value;
+    preview.innerHTML = render(note.body);
+    save(); renderList();
+  });
+  search.addEventListener("input", renderList);
+  document.getElementById("newBtn").onclick = function () {
+    var n = { id: Date.now(), body: "# New note\n\nStart writing..." };
+    notes.unshift(n); currentId = n.id; save(); refresh(); source.focus();
+  };
+  document.getElementById("deleteBtn").onclick = function () {
+    if (!currentId || !confirm("Delete this note?")) return;
+    notes = notes.filter(function (n) { return n.id !== currentId; });
+    currentId = notes.length ? notes[0].id : null;
+    save(); refresh();
+  };
+  document.getElementById("exportBtn").onclick = function () {
+    var note = notes.find(function (n) { return n.id === currentId; });
+    if (!note) return;
+    var blob = new Blob([note.body], { type: "text/markdown" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = titleOf(note.body).replace(/[^\w\-]+/g, "-").toLowerCase() + ".md";
+    a.click(); URL.revokeObjectURL(a.href);
+  };
+  refresh();
+})();
+</script>
+</body>
+</html>
